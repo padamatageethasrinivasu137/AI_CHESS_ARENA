@@ -123,9 +123,9 @@ def analyze_move(path, moves, ply, nodes=NODES):
     played_score=played["score"].pov(mover)
     after=board.copy()
     after.push(move)
-    outcome=after.outcome(claim_draw=True)
+    outcome=after.outcome(claim_draw=False)
     # The arena automatically adjudicates reached repetition / fifty-move claims.
-    if outcome and outcome.winner is None:
+    if (outcome and outcome.winner is None) or after.is_repetition(3) or after.is_fifty_moves():
         played_score=chess.engine.Cp(0)
         if is_best:
             best_score=played_score

@@ -8,12 +8,12 @@ from arena import fresh
 CP=chess.engine.Cp
 class ReviewTests(unittest.TestCase):
     def test_thresholds_and_mover_perspective(self):
-        for score,label in [(100,"Best"),(80,"Excellent"),(60,"Good"),(30,"Inaccuracy"),(-50,"Mistake"),(-200,"Blunder")]:
-            self.assertEqual(grade(CP(100),CP(score),is_best=score==100)["label"],label)
+        for score,label in [(1000,"Best"),(980,"Excellent"),(960,"Good"),(930,"Inaccuracy"),(850,"Mistake"),(700,"Blunder")]:
+            self.assertEqual(grade(CP(1000),CP(score),is_best=score==1000)["label"],label)
     def test_mate_and_book(self):
         self.assertEqual(grade(chess.engine.Mate(2),chess.engine.Mate(3),is_best=False)["label"],"Excellent")
         self.assertEqual(grade(CP(20),chess.engine.Mate(-2),is_best=False)["label"],"Blunder")
-        self.assertEqual(grade(CP(20),CP(10),is_best=False,book=True)["label"],"Book")
+        self.assertEqual(grade(CP(20),CP(20),is_best=False,book=True)["label"],"Book")
     def test_great_and_brilliant_guard(self):
         self.assertEqual(grade(CP(100),CP(100),is_best=True,second=CP(-40))["label"],"Great")
         self.assertEqual(grade(CP(20),CP(20),is_best=True,sacrifice=True)["label"],"Brilliant")

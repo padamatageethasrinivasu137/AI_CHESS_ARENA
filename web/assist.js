@@ -70,3 +70,4 @@ $('autoNext').checked=localStorage.getItem('arena.autoNext')==='1';
 $('autoNext').onchange=()=>localStorage.setItem('arena.autoNext',$('autoNext').checked?'1':'0');
 detectExtension();
 window.addEventListener('focus',detectExtension);
+setInterval(()=>{if(!extensionReady)detectExtension();},5000);
