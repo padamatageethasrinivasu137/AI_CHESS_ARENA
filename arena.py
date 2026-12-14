@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, parse_qs
 import chess
 import chess.engine
 import chess.pgn
+from review import ReviewService, engine_path
 
 ROOT = Path(__file__).resolve().parent
 START_SECONDS = 600
@@ -164,6 +165,8 @@ class Arena:
             if action == "start":
                 if state["result"] != "*":
                     raise ValueError("Match is finished.")
+                if data.get("match_id",state["id"])!=state["id"] or data.get("ply",len(state["moves"])+1)!=len(state["moves"])+1:
+                    raise ValueError("Stale turn preparation. Refresh the arena.")
                 if state["active_since"] is None:
                     state["active_since"]=now
             elif action == "pause":
@@ -223,7 +226,7 @@ class Arena:
         git("push","origin","main")
 
 def evaluate(fen):
-    path=os.environ.get("STOCKFISH_PATH") or shutil.which("stockfish")
+    path=engine_path()
     if not path:
         raise ValueError("Stockfish not installed. Optional: brew install stockfish.")
     board=chess.Board(fen)
@@ -258,13 +261,20 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json_response(arena.archives())
                 if u.path=="/api/archive":
                     return self.json_response(arena.archive(parse_qs(u.query).get("id",[""])[0]))
+                if u.path=="/api/review":
+                    identifier=parse_qs(u.query).get("id",[""])[0]
+                    snapshot=arena.view() if not identifier or identifier==arena.state["id"] else arena.archive(identifier)
+                else:
+                    snapshot=None
                 if u.path=="/api/eval":
                     fen=arena.view()["fen"]
                 else:
                     fen=None
+            if snapshot is not None:
+                return self.json_response(self.server.review.snapshot(snapshot))
             if fen is not None:
                 return self.json_response({"fen":fen,**evaluate(fen)})
-            paths={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8")}
+            paths={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/live-review.js":("live-review.js","text/javascript; charset=utf-8"),"/assist.js":("assist.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8")}
             if u.path not in paths:
                 return self.json_response({"error":"Not found"},404)
             name,ctype=paths[u.path]
@@ -302,6 +312,7 @@ def main():
     args=parser.parse_args()
     server=ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
     server.arena=Arena(ROOT/".arena")
+    server.review=ReviewService(ROOT/".arena")
     print(f"AI Chess Arena: http://127.0.0.1:{args.port}",flush=True)
     try:
         server.serve_forever()

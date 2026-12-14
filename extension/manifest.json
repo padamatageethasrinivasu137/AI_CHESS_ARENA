@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "AI Chess Arena Turn Assistant",
+  "version": "0.2.0",
+  "description": "Prepare a chess prompt in your selected conversation, then return to the local spectator arena. Never sends or reads chat responses.",
+  "permissions": [
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://chatgpt.com/*",
+    "https://gemini.google.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Return to AI Chess Arena"
+  },
+  "commands": {
+    "return-to-arena": {
+      "description": "Return to the arena",
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      }
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

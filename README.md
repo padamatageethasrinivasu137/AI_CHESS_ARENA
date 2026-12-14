@@ -32,7 +32,7 @@ The referee uses python-chess for legal moves, castling, en passant, promotion a
 brew install stockfish
 ```
 
-Click Analyze in the arena. If needed, set STOCKFISH_PATH to the executable path before starting the server. Analysis is white-relative and never included in AI prompts. Keep it away from both players.
+Live review begins automatically when Stockfish is available. If needed, set STOCKFISH_PATH to the executable path before starting the server. Analysis is white-relative and never included in AI prompts. Keep it away from both players.
 
 ## Optional GitHub publishing
 
@@ -51,4 +51,18 @@ CI runs these checks on push. The browser and optional Stockfish/GitHub workflow
 
 ## Status
 
-Initial MVP: live board, manual turn relay, validation, clocks, archive/replay, PGN, explicit GitHub mirror, optional Stockfish evaluation. No extension, automatic chat submission, or automatic output extraction.
+MVP plus assisted-turn extension and live Stockfish review. No automatic chat submission or automatic output extraction.
+
+## v0.2.0 — assisted turns and live review
+
+Install Stockfish once with `brew install stockfish` (or configure `STOCKFISH_PATH`). The arena searches each accepted move in a background worker using 40,000 nodes per root search, one thread and 32 MB hash. It backfills earlier moves when the current or archived game is opened. Results are cached locally under `.arena/review/`. No analysis is appended to prompts or sent to the AI tabs. The live table shows Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Blunder and Pending. Grades are transparent Arena heuristics, not Chess.com labels; Brilliant requires a sound near-best material-sacrifice candidate in the engine PV; Book uses a limited built-in opening prefix list. Arena accuracy averages 100 × (1 − lost Stockfish WDL expected score); average centipawn loss excludes mate scores. The evaluation graph is white-relative and bounded for display. Node-limited grades are provisional.
+
+### Chrome turn assistant
+
+1. Open `chrome://extensions`, enable Developer mode and choose Load unpacked. Select this repository's `extension` folder. Pin AI Chess Arena Turn Assistant.
+2. Refresh `http://127.0.0.1:8765/` and save the full existing ChatGPT `/c/…` and Gemini `/app/…` URLs. The extension currently supports the default port 8765.
+3. Click Prepare next turn. It starts the clock, opens the exact saved chat tab and fills an empty composer with the generated chess prompt. Confirm Send yourself. Existing drafts are never overwritten. If the chat UI changed, use the original Copy prompt/manual paste workflow.
+4. Copy the JSON response using the chat's native Copy control. Click the pinned extension icon (or Alt+Shift+A) to return to the arena. Click Import copied move to read your clipboard once, validate the response, and play it. The optional Prepare opponent automatically checkbox opens/prepares the next turn after a successful import.
+5. The extension does not read assistant outputs, scrape conversation text, submit messages, access cookies or call AI APIs. Host permissions are limited to the two chat domains and localhost. No credentials are stored. You can disable the extension and use manual relay at any time.
+
+The original local match files and archives are preserved. Restart the Python server and reload the unpacked extension after pulling an update. Test the two real chat composers locally because their UI may change without notice.
