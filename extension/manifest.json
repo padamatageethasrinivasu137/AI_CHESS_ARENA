@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Chess Arena Turn Assistant",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Prepare a chess prompt in your selected conversation, then return to the local spectator arena. Never sends or reads chat responses.",
   "permissions": [
     "scripting",

@@ -66,3 +66,7 @@ Install Stockfish once with `brew install stockfish` (or configure `STOCKFISH_PA
 5. The extension does not read assistant outputs, scrape conversation text, submit messages, access cookies or call AI APIs. Host permissions are limited to the two chat domains and localhost. No credentials are stored. You can disable the extension and use manual relay at any time.
 
 The original local match files and archives are preserved. Restart the Python server and reload the unpacked extension after pulling an update. Test the two real chat composers locally because their UI may change without notice.
+
+### v0.2.1 turn assistant troubleshooting
+
+Reload the unpacked extension after updating, then refresh the arena. If Prepare next turn does nothing, open both existing chat tabs, expand Conversation links and choose Find open AI chats. Select one conversation for each provider. The selected URLs are stored locally. Preparation errors and progress now appear directly below the turn buttons. A new clock is paused after a failed preparation. ChatGPT project conversations and Gemini account-prefixed conversation URLs are accepted; the extension continues to require manual Send and Copy. If no composer is found, use the manual fallback and report the displayed error.

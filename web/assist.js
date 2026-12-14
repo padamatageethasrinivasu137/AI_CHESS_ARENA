@@ -1,6 +1,8 @@
 'use strict';
 // Explicitly user-controlled: never read a chat response, never submit a prompt.
 let extensionReady=false, preparing=false;
+function turnFeedback(text,error=false){const node=$('turnFeedback');node.textContent=text;node.classList.toggle('error',error);}
+
 const bridgePending=new Map();
 const bridgeChannel='ai-chess-arena-v2';
 function bridgeCall(action,payload={},timeout=20000){
@@ -20,38 +22,74 @@ window.addEventListener('message',event=>{
   if(data.ok)pending.resolve(data.result);else pending.reject(Error(data.error||'Extension error'));
 });
 async function detectExtension(){
-  try{const r=await bridgeCall('ping',{},900);extensionReady=r?.version===2;}catch(_){extensionReady=false;}
+  try{const r=await bridgeCall('ping',{},900);extensionReady=r?.version===3;}catch(_){extensionReady=false;}
   renderAssist();
 }
 function renderAssist(){
   if(!$('prepare'))return;
   const can=!!state&&!archive&&state.result==='*'&&!busy&&!preparing;
   $('prepare').disabled=!can;
+  $('prepare').textContent=preparing?'Preparing…':'Prepare next turn ↗';
   $('importMove').disabled=!can||!state?.running;
-  $('extensionStatus').textContent=extensionReady?'Extension connected · user-confirmed send and copy':'Extension not connected · manual fallback available';
+  $('extensionStatus').textContent=extensionReady?'Extension connected · user-confirmed send and copy':'Extension not connected or needs reload · manual fallback available';
   $('extensionStatus').classList.toggle('connected',extensionReady);
 }
+function conversationUrl(raw,player){
+  const host=player==='ChatGPT'?'chatgpt.com':'gemini.google.com';
+  const u=new URL(validLink(raw,host));
+  const ok=player==='ChatGPT'?/^\/(?:g\/[^/]+\/)?c\/[^/]+\/?$/.test(u.pathname):/^\/(?:u\/\d+\/)?app\/[^/]+\/?$/.test(u.pathname);
+  if(!ok)throw Error('Select an existing '+player+' conversation, not its home page. Open both chats and use Find open AI chats.');
+  u.hash='';u.search='';return u.href;
+}
+$('findChats').onclick=async()=>{
+  const box=$('foundChats');box.replaceChildren();
+  turnFeedback('Looking for open AI conversation tabs…');
+  try{
+    const choices=await bridgeCall('listChats',{},5000);
+    if(!choices.length){turnFeedback('No existing conversations found. Open a conversation in each AI first.',true);return;}
+    for(const choice of choices){
+      const button=document.createElement('button');button.className='chat-choice';
+      button.textContent='Use '+choice.player+' · '+new URL(choice.url).pathname;
+      button.onclick=()=>{
+        const chat=choice.player==='ChatGPT';
+        const url=conversationUrl(choice.url,choice.player);
+        $(chat?'chatUrl':'gemUrl').value=url;
+        localStorage.setItem(chat?'arena.chat':'arena.gem',url);
+        turnFeedback(choice.player+' conversation selected and saved.');
+      };
+      box.append(button);
+    }
+    turnFeedback('Select one existing conversation for each AI below.');
+  }catch(e){turnFeedback(e.message,true);}
+};
 async function prepareTurn(){
   if(!state||archive||state.result!=='*'||busy||preparing)return;
   const turn={id:state.id,ply:state.moves.length+1,prompt:state.prompt,player:state.player};
-  const host=turn.player==='ChatGPT'?'chatgpt.com':'gemini.google.com';
-  let url;
-  try{url=validLink($(turn.player==='ChatGPT'?'chatUrl':'gemUrl').value,host);}
-  catch(e){message(e.message);return;}
+  turnFeedback('Preparing '+turn.player+'…');
   if(!extensionReady){
-    // Keep the original flow available if the extension is absent.
-    if(await command('start',{match_id:turn.id,ply:turn.ply}))await copyPrompt();
+    turnFeedback('Extension unavailable. Reload it in chrome://extensions, refresh this page, or use Start turn & copy.',true);
     return;
   }
+  let url;
+  try{url=conversationUrl($(turn.player==='ChatGPT'?'chatUrl':'gemUrl').value,turn.player);}
+  catch(e){$('chatSetup').open=true;turnFeedback(e.message,true);return;}
   preparing=true;renderAssist();
+  const alreadyRunning=state.running;
+  let started=false;
   try{
-    // Start the authoritative clock before switching tabs, using a stale-turn guard.
-    if(!await command('start',{match_id:turn.id,ply:turn.ply}))return;
+    if(!await command('start',{match_id:turn.id,ply:turn.ply})){
+      turnFeedback($('message').textContent||'Could not start the clock.',true);
+      return;
+    }
+    started=true;
+    turnFeedback('Opening '+turn.player+' and preparing the draft…');
     const result=await bridgeCall('prepare',{url,prompt:turn.prompt,player:turn.player});
-    message(result.filled?'Prompt prepared. Confirm Send in the chat.':'Chat opened. '+result.reason+' Use Copy prompt and paste manually.');
-    if(!result.filled&&state?.id===turn.id&&state.moves.length+1===turn.ply)await command('pause');
-  }catch(e){message(e.message);if(state?.id===turn.id&&state.moves.length+1===turn.ply)await command('pause');}
-  finally{preparing=false;renderAssist();}
+    if(result.filled){turnFeedback(turn.player+' prompt ready. Confirm Send in the chat.');return;}
+    throw Error(result.reason+' Use the manual Copy prompt fallback if needed.');
+  }catch(e){
+    if(started&&!alreadyRunning&&state?.id===turn.id&&state.moves.length+1===turn.ply)await command('pause');
+    turnFeedback(e.message,true);
+  }finally{preparing=false;renderAssist();}
 }
 $('prepare').onclick=prepareTurn;
 $('importMove').onclick=async()=>{

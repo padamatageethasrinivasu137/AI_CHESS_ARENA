@@ -5,11 +5,25 @@ function targetUrl(raw,player){
   const u=new URL(raw);
   const host=player==='ChatGPT'?'chatgpt.com':player==='Gemini'?'gemini.google.com':'';
   if(!host||u.protocol!=='https:'||u.hostname!==host||u.username||u.password)throw Error('Invalid chat URL.');
-  if(player==='ChatGPT'&&!/^\/c\/[^/]+\/?$/.test(u.pathname))throw Error('Save the existing ChatGPT conversation URL (chatgpt.com/c/…).');
-  if(player==='Gemini'&&!/^\/app\/[^/]+\/?$/.test(u.pathname))throw Error('Save the existing Gemini conversation URL (gemini.google.com/app/…).');
-  u.hash='';return u.href;
+  if(player==='ChatGPT'&&!/^\/(?:g\/[^/]+\/)?c\/[^/]+\/?$/.test(u.pathname))throw Error('Save the existing ChatGPT conversation URL (chatgpt.com/c/…).');
+  if(player==='Gemini'&&!/^\/(?:u\/\d+\/)?app\/[^/]+\/?$/.test(u.pathname))throw Error('Save the existing Gemini conversation URL (gemini.google.com/app/…).');
+  u.hash='';u.search='';return u.href;
 }
-function canonical(raw){try{const u=new URL(raw);u.hash='';return u.href.replace(/\/$/,'');}catch(_){return '';}}
+function canonical(raw){try{const u=new URL(raw);u.hash='';u.search='';return u.href.replace(/\/$/,'');}catch(_){return '';}}
+async function listChats(){
+  const tabs=await chrome.tabs.query({});
+  const choices=[];
+  for(const tab of tabs){
+    for(const player of ['ChatGPT','Gemini']){
+      try{
+        const url=targetUrl(tab.url,player);
+        if(!choices.some(c=>c.player===player&&canonical(c.url)===canonical(url)))
+          choices.push({player,url});
+      }catch(_){}
+    }
+  }
+  return choices;
+}
 async function returnToArena(){
   const {arenaTab}=await chrome.storage.session.get('arenaTab');
   let tab;
@@ -54,6 +68,7 @@ async function prepare(payload,sender){
   if(!tab)tab=await chrome.tabs.create({url,active:true});
   await chrome.windows.update(tab.windowId,{focused:true});
   await chrome.tabs.update(tab.id,{active:true});
+  let lastError='';
   for(let i=0;i<24;i++){
     const current=await chrome.tabs.get(tab.id);
     if(current.status==='complete'&&canonical(current.url)===canonical(url)){
@@ -61,15 +76,16 @@ async function prepare(payload,sender){
         const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:fillComposer,args:[payload.prompt,payload.player]});
         if(result.result?.status==='filled')return {filled:true};
         if(['draft','failed'].includes(result.result?.status))return {filled:false,reason:result.result.reason};
-      }catch(_){}
+      }catch(error){lastError=String(error.message||error);}
     }
     await new Promise(r=>setTimeout(r,500));
   }
-  return {filled:false,reason:'No ready composer found in the selected conversation.'};
+  return {filled:false,reason:lastError?'Chrome could not access the composer: '+lastError:'No ready composer found in the selected conversation. Check that the chat is fully loaded and signed in.'};
 }
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.channel!==channel||!sender.tab||sender.frameId!==0||!arenaUrl(sender.url))return false;
-  if(message.action==='ping'){respond({ok:true,result:{version:2}});return false;}
+  if(message.action==='ping'){respond({ok:true,result:{version:3}});return false;}
+  if(message.action==='listChats'){listChats().then(result=>respond({ok:true,result}),error=>respond({ok:false,error:error.message}));return true;}
   if(message.action!=='prepare')return false;
   prepare(message.payload,sender).then(result=>respond({ok:true,result}),error=>respond({ok:false,error:error.message}));
   return true;
