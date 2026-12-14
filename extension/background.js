@@ -35,30 +35,84 @@ async function returnToArena(){
 }
 chrome.action.onClicked.addListener(()=>returnToArena().catch(console.error));
 chrome.commands.onCommand.addListener(name=>{if(name==='return-to-arena')returnToArena().catch(console.error);});
-function fillComposer(prompt,player){
-  // This function runs on the selected tab. It examines only composer elements,
-  // never assistant messages or conversation contents. It never presses Send.
-  const selectors=player==='ChatGPT'?['#prompt-textarea','textarea[data-id="root"]']:['rich-textarea [contenteditable="true"]','.ql-editor[contenteditable="true"]','textarea[aria-label*="prompt" i]'];
-  const visible=e=>e&&e.getClientRects().length>0&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
-  const el=selectors.flatMap(s=>Array.from(document.querySelectorAll(s))).find(visible);
-  if(!el)return {status:'wait'};
-  const draft=el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement?el.value:el.textContent;
-  if(draft.trim())return {status:'draft',reason:'Composer already contains text; your draft was not changed.'};
+function fillComposer(prompt,player,target){
+  // Only inspect editable message composers. No assistant output extraction.
+  // Check the destination again inside the tab to avoid navigation races.
+  const here=new URL(location.href), expected=new URL(target);
+  if(here.origin!==expected.origin||here.pathname.replace(/\/$/,'')!==expected.pathname.replace(/\/$/,''))
+    return {status:'wrong-page',reason:'The selected tab navigated away from its saved conversation.'};
+  const editors='textarea, [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"][contenteditable]';
+  const specific=player==='ChatGPT'?[
+    '#prompt-textarea',
+    '[data-testid="composer-input"]',
+    '[data-testid="prompt-textarea"]',
+    '[data-testid="composer-text-input"]',
+    'textarea[data-id="root"]',
+    '[contenteditable][data-placeholder]',
+    '[contenteditable][aria-label*="message" i]',
+    'textarea[placeholder*="ask" i]',
+    'textarea[placeholder*="message" i]'
+  ]:[
+    'rich-textarea [contenteditable]',
+    '.ql-editor[contenteditable]',
+    'rich-textarea textarea',
+    'textarea[aria-label*="prompt" i]',
+    '[contenteditable][aria-label*="prompt" i]',
+    '[contenteditable][aria-label*="message" i]'
+  ];
+  const scopes=player==='ChatGPT'?[
+    '[data-testid="composer"]','[data-testid*="composer" i]',
+    '#thread-bottom-container','#composer-background','form'
+  ]:['rich-textarea','[data-testid*="composer" i]','form'];
+  const editable=e=>e instanceof HTMLTextAreaElement||e.isContentEditable;
+  const visible=e=>{
+    if(!editable(e)||e.disabled||e.readOnly||e.closest('[inert],[aria-hidden="true"]')||e.getAttribute('aria-disabled')==='true')return false;
+    if(e.closest('[data-message-author-role], [role="dialog"], [role="search"]'))return false;
+    const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+    return r.width>20&&r.height>10&&s.display!=='none'&&s.visibility!=='hidden';
+  };
+  const from=nodes=>[...new Set(nodes.flatMap(n=>[...(editable(n)?[n]:[]),...n.querySelectorAll(editors)]))].filter(visible);
+  const normalize=s=>String(s??'').replace(/\r\n/g,'\n').replace(/[\u200B\uFEFF]/g,'').trim();
+  const read=e=>normalize(e instanceof HTMLTextAreaElement?e.value:e.innerText);
+  let el=null, mode='';
+  for(const selector of specific){
+    const found=from(Array.from(document.querySelectorAll(selector)));
+    if(found.length===1){el=found[0];mode='specific';break;}
+  }
+  if(!el){
+    for(const scope of scopes){
+      const found=from(Array.from(document.querySelectorAll(scope)));
+      if(found.length===1){el=found[0];mode='composer scope';break;}
+    }
+  }
+  if(!el){
+    // Fallback is restricted to an unambiguous visible message editor.
+    const found=from(Array.from(document.querySelectorAll(editors))).filter(e=>{
+      const r=e.getBoundingClientRect();
+      const hint=[e.getAttribute('aria-label'),e.getAttribute('placeholder'),e.getAttribute('data-placeholder'),e.getAttribute('data-testid')].filter(Boolean).join(' ');
+      return r.bottom>=innerHeight*0.55&&(/prompt|message|ask|chat|gemini|composer/i.test(hint)||e.getAttribute('role')==='textbox'||e.classList.contains('ProseMirror'));
+    });
+    if(found.length===1){el=found[0];mode='unique message editor';}
+    else return {status:'wait',reason:found.length>1?'Multiple possible message composers; refusing to edit an ambiguous field.':'No visible editable message composer detected.'};
+  }
+  if(read(el)===normalize(prompt))return {status:'filled',mode:'already prepared'};
+  if(read(el))return {status:'draft',reason:'Composer already contains a draft. Clear it yourself if you want to prepare a new turn.'};
   el.focus();
-  if(el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement){
-    const prototype=el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(prototype,'value').set.call(el,prompt);
+  if(el instanceof HTMLTextAreaElement){
+    const setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;
+    setter.call(el,prompt);
     el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:prompt}));
   }else{
     const selection=window.getSelection(),range=document.createRange();
     range.selectNodeContents(el);selection.removeAllRanges();selection.addRange(range);
     if(!document.execCommand('insertText',false,prompt)){
-      return {status:'failed',reason:'Composer rejected draft insertion.'};
+      return {status:'failed',reason:'The message composer rejected draft insertion. Paste manually.'};
     }
   }
-  const actual=el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement?el.value:el.innerText;
-  if(actual.trim()!==prompt.trim())return {status:'failed',reason:'Could not verify the draft. Check the chat before sending.'};
-  return {status:'filled'};
+  // Some editors represent line breaks as separate block nodes.
+  if(read(el)!==normalize(prompt)&&read(el).replace(/\s+/g,' ')!==normalize(prompt).replace(/\s+/g,' '))
+    return {status:'failed',reason:'Draft insertion could not be verified. Check the unsent composer manually.'};
+  return {status:'filled',mode};
 }
 async function prepare(payload,sender){
   if(!payload||typeof payload.prompt!=='string'||payload.prompt.length>12000||!payload.prompt.startsWith('You are '+payload.player+', playing ')||!payload.prompt.includes('Response format:'))throw Error('Invalid arena prompt.');
@@ -68,23 +122,25 @@ async function prepare(payload,sender){
   if(!tab)tab=await chrome.tabs.create({url,active:true});
   await chrome.windows.update(tab.windowId,{focused:true});
   await chrome.tabs.update(tab.id,{active:true});
-  let lastError='';
-  for(let i=0;i<24;i++){
+  let lastError='', lastReason='', matched=false;
+  for(let i=0;i<28;i++){
     const current=await chrome.tabs.get(tab.id);
-    if(current.status==='complete'&&canonical(current.url)===canonical(url)){
+    if(canonical(current.url)===canonical(url)){
+      matched=true;
       try{
-        const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:fillComposer,args:[payload.prompt,payload.player]});
-        if(result.result?.status==='filled')return {filled:true};
-        if(['draft','failed'].includes(result.result?.status))return {filled:false,reason:result.result.reason};
+        const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:fillComposer,args:[payload.prompt,payload.player,url]});
+        if(result.result?.status==='filled')return {filled:true,mode:result.result.mode};
+        lastReason=result.result?.reason||'Composer detection returned no result.';
+        if(['draft','failed','wrong-page'].includes(result.result?.status))return {filled:false,reason:result.result.reason};
       }catch(error){lastError=String(error.message||error);}
     }
     await new Promise(r=>setTimeout(r,500));
   }
-  return {filled:false,reason:lastError?'Chrome could not access the composer: '+lastError:'No ready composer found in the selected conversation. Check that the chat is fully loaded and signed in.'};
+  return {filled:false,reason:!matched?'The selected tab never reached the saved conversation URL. Re-select the open chat.':lastError?'Chrome could not access the composer: '+lastError:lastReason||'No visible message composer found. Check whether the page is signed in and ready.'};
 }
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.channel!==channel||!sender.tab||sender.frameId!==0||!arenaUrl(sender.url))return false;
-  if(message.action==='ping'){respond({ok:true,result:{version:3}});return false;}
+  if(message.action==='ping'){respond({ok:true,result:{version:4}});return false;}
   if(message.action==='listChats'){listChats().then(result=>respond({ok:true,result}),error=>respond({ok:false,error:error.message}));return true;}
   if(message.action!=='prepare')return false;
   prepare(message.payload,sender).then(result=>respond({ok:true,result}),error=>respond({ok:false,error:error.message}));

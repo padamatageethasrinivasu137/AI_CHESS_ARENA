@@ -22,7 +22,7 @@ window.addEventListener('message',event=>{
   if(data.ok)pending.resolve(data.result);else pending.reject(Error(data.error||'Extension error'));
 });
 async function detectExtension(){
-  try{const r=await bridgeCall('ping',{},900);extensionReady=r?.version===3;}catch(_){extensionReady=false;}
+  try{const r=await bridgeCall('ping',{},900);extensionReady=r?.version===4;}catch(_){extensionReady=false;}
   renderAssist();
 }
 function renderAssist(){
@@ -84,7 +84,7 @@ async function prepareTurn(){
     started=true;
     turnFeedback('Opening '+turn.player+' and preparing the draft…');
     const result=await bridgeCall('prepare',{url,prompt:turn.prompt,player:turn.player});
-    if(result.filled){turnFeedback(turn.player+' prompt ready. Confirm Send in the chat.');return;}
+    if(result.filled){turnFeedback(turn.player+' prompt ready ('+(result.mode||'composer')+'). Confirm Send in the chat.');return;}
     throw Error(result.reason+' Use the manual Copy prompt fallback if needed.');
   }catch(e){
     if(started&&!alreadyRunning&&state?.id===turn.id&&state.moves.length+1===turn.ply)await command('pause');

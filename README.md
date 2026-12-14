@@ -70,3 +70,7 @@ The original local match files and archives are preserved. Restart the Python se
 ### v0.2.1 turn assistant troubleshooting
 
 Reload the unpacked extension after updating, then refresh the arena. If Prepare next turn does nothing, open both existing chat tabs, expand Conversation links and choose Find open AI chats. Select one conversation for each provider. The selected URLs are stored locally. Preparation errors and progress now appear directly below the turn buttons. A new clock is paused after a failed preparation. ChatGPT project conversations and Gemini account-prefixed conversation URLs are accepted; the extension continues to require manual Send and Copy. If no composer is found, use the manual fallback and report the displayed error.
+
+### v0.2.2 composer compatibility
+
+The extension now searches provider-specific composer selectors, scoped editor containers and a single unambiguous visible message editor. It no longer waits for the tab's global load status to be complete, rechecks the saved conversation URL before inserting, preserves existing drafts, and reports the last detection error. Reload the extension and refresh the arena after updating. Real ChatGPT and Gemini composer compatibility must still be smoke-tested on the user's Chrome session. No messages are sent and no assistant responses are read by the extension.
